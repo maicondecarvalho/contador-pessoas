@@ -53,6 +53,7 @@ small{display:block;color:var(--mut);margin-top:12px}
 <input id="confidence" type="range" min="15" max="80" value="35" step="5" style="grid-column:1 / -1">
 </div>
 <div class="stats" id="sessionstats">Sessão atual · 0 eventos · iniciada agora</div>
+<div class="stats" id="sessionhistory">Sessões anteriores: nenhuma</div>
 <div class="btns">
 <button class="pri" id="cam" disabled>Ligar câmera</button>
 <label class="file">Usar um vídeo<input type="file" id="file" accept="video/*"></label>
@@ -135,7 +136,7 @@ function passed(e){record(e);const item={time:Date.now(),type:e?'Entrada':'Saíd
  el.textContent=(e?'✓ Entrada':'✓ Saída')+' às '+new Date().toLocaleTimeString('pt-BR');
  clearTimeout(timer);timer=setTimeout(()=>el.className='',1200)}
 function saveSessionState(){try{localStorage.setItem('contador_current_session',JSON.stringify({startedAt:sessionStartedAt,inN,outN,events}))}catch{}}
-function updateSessionStats(){$('sessionstats').textContent='Sessão atual · '+events.length+' eventos · '+new Date(sessionStartedAt).toLocaleString('pt-BR')}
+function updateSessionStats(){$('sessionstats').textContent='Sessão atual · '+inN+' entradas · '+outN+' saídas · '+new Date(sessionStartedAt).toLocaleString('pt-BR');let h=[];try{h=JSON.parse(localStorage.getItem('contador_sessions')||'[]')}catch{};$('sessionhistory').textContent=h.length?'Últimas sessões: '+h.slice(0,5).map(x=>new Date(x.startedAt).toLocaleDateString('pt-BR')+' ('+x.inN+' / '+x.outN+')').join(' · '):'Sessões anteriores: nenhuma'}
 function exportCSV(){const rows=[['data_hora','evento'],...events.map(x=>[new Date(x.time).toISOString(),x.type])];const csv=rows.map(r=>r.map(v=>'"'+String(v).replaceAll('"','""')+'"').join(';')).join('\r\n');const a=document.createElement('a'),u=URL.createObjectURL(new Blob(['\uFEFF'+csv],{type:'text/csv;charset=utf-8'}));a.href=u;a.download='contagem-'+new Date(sessionStartedAt).toISOString().slice(0,10)+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}
 function archiveSession(){if(!events.length)return;try{const old=JSON.parse(localStorage.getItem('contador_sessions')||'[]');old.unshift({startedAt:sessionStartedAt,endedAt:Date.now(),inN,outN,total:events.length});localStorage.setItem('contador_sessions',JSON.stringify(old.slice(0,30)))}catch{}}
 async function detectLoop(){
