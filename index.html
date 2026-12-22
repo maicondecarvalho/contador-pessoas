@@ -118,7 +118,7 @@ function update(dets){
   if(dist<lim)pairs.push([dist/lim-iou(t,d),i,j])}));
  pairs.sort((a,b)=>a[0]-b[0]);const ut=new Set(),ud=new Set();
  for(const[,i,j] of pairs){if(ut.has(i)||ud.has(j))continue;ut.add(i);ud.add(j);Object.assign(tracks[i],dets[j],{seen:now});check(tracks[i],now)}
- dets.forEach((d,j)=>{if(!ud.has(j)){const t={...d,id:nextId++,seen:now};tracks.push(t);check(t)}});
+ dets.forEach((d,j)=>{if(!ud.has(j)){const t={...d,id:nextId++,seen:now};tracks.push(t);check(t,now)}});
 }
 function check(t,now){
  if(!line)return;
