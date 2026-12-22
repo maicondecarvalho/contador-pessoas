@@ -26,6 +26,9 @@ canvas{display:block;width:auto;height:auto;max-width:100%;max-height:42vh;max-h
 #last{margin:8px 0 0;padding:6px;border-radius:10px;background:var(--card);text-align:center;font-weight:600;transition:background .2s}
 #last.e{background:var(--in);color:#fff}#last.s{background:var(--out);color:#fff}
 #msg{margin:6px 0 8px;font-size:14px;color:var(--mut)}
+.settings{display:grid;grid-template-columns:1fr auto;gap:6px 12px;align-items:center;background:var(--card);padding:10px;border-radius:10px;margin:8px 0}
+.settings input{width:100%;accent-color:var(--acc)}.settings output{font-variant-numeric:tabular-nums;font-weight:700}
+.stats{font-size:13px;color:var(--mut);background:var(--card);border-radius:10px;padding:8px;margin-top:8px}
 .btns{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 button,.file{font:inherit;font-weight:600;border:0;border-radius:10px;padding:10px;background:var(--card);color:var(--ink);text-align:center;cursor:pointer}
 .pri{background:var(--acc);color:#fff}
@@ -45,6 +48,11 @@ small{display:block;color:var(--mut);margin-top:12px}
 </div>
 <p id="last">Ninguém passou ainda</p>
 <p id="msg">Carregando o detector…</p>
+<div class="settings">
+<label for="confidence">Sensibilidade da detecção</label><output id="confval">35%</output>
+<input id="confidence" type="range" min="15" max="80" value="35" step="5" style="grid-column:1 / -1">
+</div>
+<div class="stats" id="sessionstats">Sessão atual · 0 eventos · iniciada agora</div>
 <div class="btns">
 <button class="pri" id="cam" disabled>Ligar câmera</button>
 <label class="file">Usar um vídeo<input type="file" id="file" accept="video/*"></label>
@@ -52,6 +60,8 @@ small{display:block;color:var(--mut);margin-top:12px}
 <button id="inv">Inverter sentido</button>
 <button id="flip">Trocar câmera</button>
 <button id="zero">Zerar</button>
+<button id="csv">Exportar CSV</button>
+<button id="newsession">Nova sessão</button>
 </div>
 <label class="opt"><input type="checkbox" id="rec" checked> Gravar clipe quando alguém passar</label>
 <h2>Clipes gravados <span id="nclips"></span></h2>
@@ -65,6 +75,7 @@ small{display:block;color:var(--mut);margin-top:12px}
 <script>
 const $=i=>document.getElementById(i),cv=$('cv'),g=cv.getContext('2d'),v=$('v');
 let session,line=null,pts=null,inN=0,outN=0,flipDir=1,facing='environment',stream,url,tracks=[],boxes=[],busy=false,nextId=1;
+let confidenceThreshold=0.35,events=[],sessionStartedAt=Date.now();
 const say=t=>$('msg').textContent=t;
 const show=()=>{$('in').textContent=inN;$('out').textContent=outN;$('tot').textContent=inN+outN};
 const b64=s=>{const b=atob(s),a=new Uint8Array(b.length);for(let i=0;i<b.length;i++)a[i]=b.charCodeAt(i);return a};
@@ -88,7 +99,7 @@ async function detect(){
  const res=await session.run({[session.inputNames[0]]:new ort.Tensor('float32',x,[1,3,S,S])});
  const o=res[session.outputNames[0]].data,c=[];let k=0;
  for(const s of [8,16,32]){const m=S/s;for(let gy=0;gy<m;gy++)for(let gx=0;gx<m;gx++,k+=85){
-  const sc=o[k+4]*o[k+5];if(sc<0.35)continue;
+  const sc=o[k+4]*o[k+5];if(sc<confidenceThreshold)continue;
   const cx=(o[k]+gx)*s/r,cy=(o[k+1]+gy)*s/r,bw=Math.exp(o[k+2])*s/r,bh=Math.exp(o[k+3])*s/r;
   c.push({x:cx-bw/2,y:cy-bh/2,w:bw,h:bh,cx,cy,sc});}}
  c.sort((a,b)=>b.sc-a.sc);const keep=[];
@@ -115,14 +126,18 @@ function check(t){
  const side=Math.sign(dist);
  if(t.side&&side!==t.side){
   const q=t.last,hit=cross(q,pt,a)*cross(q,pt,b)<=0;
-  if(hit){const e=side===flipDir;if(e)inN++;else outN++;show();passed(e)}
+  if(hit&&now-(t.lastCrossTime??-Infinity)>0.8){const e=side===flipDir;t.lastCrossTime=now;if(e)inN++;else outN++;show();passed(e)}
  }
  t.side=side;t.last=pt;
 }
 let flash=0,timer;
-function passed(e){record(e);flash=performance.now()+700;const el=$('last');el.className=e?'e':'s';
+function passed(e){record(e);const item={time:Date.now(),type:e?'Entrada':'Saída'};events.push(item);saveSessionState();updateSessionStats();flash=performance.now()+700;const el=$('last');el.className=e?'e':'s';
  el.textContent=(e?'✓ Entrada':'✓ Saída')+' às '+new Date().toLocaleTimeString('pt-BR');
  clearTimeout(timer);timer=setTimeout(()=>el.className='',1200)}
+function saveSessionState(){try{localStorage.setItem('contador_current_session',JSON.stringify({startedAt:sessionStartedAt,inN,outN,events}))}catch{}}
+function updateSessionStats(){$('sessionstats').textContent='Sessão atual · '+events.length+' eventos · '+new Date(sessionStartedAt).toLocaleString('pt-BR')}
+function exportCSV(){const rows=[['data_hora','evento'],...events.map(x=>[new Date(x.time).toISOString(),x.type])];const csv=rows.map(r=>r.map(v=>'"'+String(v).replaceAll('"','""')+'"').join(';')).join('\r\n');const a=document.createElement('a'),u=URL.createObjectURL(new Blob(['\uFEFF'+csv],{type:'text/csv;charset=utf-8'}));a.href=u;a.download='contagem-'+new Date(sessionStartedAt).toISOString().slice(0,10)+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}
+function archiveSession(){if(!events.length)return;try{const old=JSON.parse(localStorage.getItem('contador_sessions')||'[]');old.unshift({startedAt:sessionStartedAt,endedAt:Date.now(),inN,outN,total:events.length});localStorage.setItem('contador_sessions',JSON.stringify(old.slice(0,30)))}catch{}}
 async function detectLoop(){
  if(v.videoWidth&&!v.paused&&!v.ended&&!busy){busy=true;try{const d=await detect();boxes=d;update(d)}catch(e){say('Erro na detecção: '+e.message)}busy=false}
  setTimeout(detectLoop,30);
@@ -152,7 +167,7 @@ cv.onpointerup=e=>{if(!pts)return;pts=[pts[0],at(e)];
 cv.onpointercancel=()=>pts=null;
 const saved=()=>{try{const l=JSON.parse(localStorage.line);return l.map(q=>({x:q.x*v.videoWidth,y:q.y*v.videoHeight}))}catch{return null}};
 function stop(){stopRecs();stream?.getTracks().forEach(t=>t.stop());stream=null;v.pause();v.srcObject=null;v.removeAttribute('src');if(url)URL.revokeObjectURL(url);url=null;tracks=[]}
-function reset(){inN=outN=0;tracks=[];show();$('last').textContent='Ninguém passou ainda'}
+function reset(){inN=outN=0;events=[];tracks=[];show();saveSessionState();updateSessionStats();$('last').className='';$('last').textContent='Ninguém passou ainda'}
 async function startCam(){
  stop();say('Pedindo acesso à câmera…');
  try{
@@ -227,6 +242,10 @@ v.onended=()=>say('Vídeo terminado.');
 $('line').onclick=()=>{line=null;say('Arraste o dedo na imagem para desenhar a linha.')};
 $('inv').onclick=()=>{flipDir*=-1};
 $('zero').onclick=reset;
+$('confidence').oninput=e=>{confidenceThreshold=Number(e.target.value)/100;$('confval').textContent=e.target.value+'%'};
+$('csv').onclick=exportCSV;
+$('newsession').onclick=()=>{archiveSession();reset();sessionStartedAt=Date.now();saveSessionState();updateSessionStats();say('Nova sessão iniciada.')};
+try{const savedSession=JSON.parse(localStorage.getItem('contador_current_session')||'null');if(savedSession){sessionStartedAt=savedSession.startedAt||Date.now();inN=savedSession.inN||0;outN=savedSession.outN||0;events=Array.isArray(savedSession.events)?savedSession.events:[];show();updateSessionStats()}}catch{}
 </script>
 </body>
 </html>
